@@ -6,10 +6,8 @@ from django.utils.safestring import SafeText
 
 from cms.models import Placeholder
 from cms.plugin_base import CMSPluginBaseMetaclass, CMSPluginBase
-from cms.utils.conf import get_cms_setting
 
 from cmsplugin_cascade import app_settings
-from cmsplugin_cascade.bootstrap5.form_renderer import CascadeFormRenderer
 from cmsplugin_cascade.models import CascadeElement
 from cmsplugin_cascade.plugin_base import CascadePluginMixin, create_proxy_model
 
@@ -33,7 +31,6 @@ class BootstrapPluginBase(CascadePluginMixin, ModelAdminMixin, CMSPluginBase, me
     child_classes = 'auto'
     allow_children = True
     render_template = 'cascade/generic/wrapper.html'
-    form_renderer_class = CascadeFormRenderer
 
     class Media:
         css = {'all': ['formset/css/adminform.css', 'cascade/css/admin/adminform.css']}
