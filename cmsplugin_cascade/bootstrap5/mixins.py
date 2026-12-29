@@ -177,6 +177,39 @@ class BootstrapUtilities(CascadePluginMetaclass):
         return form_fields
 
 
+class AspectRatioChoicesFormMixin:
+    """
+    A mixin class to be added to a model form if used together with the ``AspectRatioChoicesMixin``.
+    """
+    observed_changes = set([
+        'image',
+        'aspect_ratio',
+        *(f'aspect_ratio_{bp.name}' for bp in Breakpoint if bp != Breakpoint.xs),
+    ])
+
+    def order_fields(self, field_order):
+        """
+        `aspect_ratio_…` fields for breakpoints other than "xs" are inserted at runtime by `get_model_form`.
+        Reorder these fields so that they appear right after the `aspect_ratio` field.
+        """
+        if field_order is None:
+            field_order = self.base_fields.keys()
+        ordered_fields, ar_index = [], 0
+        for index, field_name in enumerate(field_order):
+            if field_name == 'aspect_ratio':
+                ar_index = index + 1
+            if field_name.startswith('aspect_ratio_'):
+                ordered_fields.insert(ar_index, field_name)
+            else:
+                ordered_fields.append(field_name)
+        super().order_fields(ordered_fields)
+
+    def full_clean(self):
+        super().full_clean()
+        if hasattr(self, 'cleaned_data') and self.observed_changes.intersection(self.changed_data):
+            self.instance.glossary.pop('cached_sources', None)
+
+
 class AspectRatioChoicesMixin:
     """
     A mixin class to be added to a plugin inheriting from ``BootstrapPluginBase``. It extends the plugin's editor
@@ -184,7 +217,7 @@ class AspectRatioChoicesMixin:
     """
 
     def get_model_form(self, **kwargs):
-        if self.object:
+        if self.object and self.object.pk:
             breakpoints = self.get_breakpoints(self.object)
         elif 'plugin_parent' in self.request.GET:
             breakpoints = self.get_breakpoints(CMSPlugin.objects.get(pk=self.request.GET['plugin_parent']))
@@ -212,7 +245,7 @@ class AspectRatioChoicesMixin:
         attrs['Meta'] = type('Meta', (model_form.Meta,), {
             'fields_map': {'glossary': glossary_fields},
         })
-        model_form = type(model_form.__name__, model_form.__mro__, attrs)
+        model_form = type(model_form.__name__, (AspectRatioChoicesFormMixin, *model_form.__mro__), attrs)
         return model_form
 
 

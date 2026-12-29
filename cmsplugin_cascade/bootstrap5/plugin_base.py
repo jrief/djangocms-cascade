@@ -1,6 +1,7 @@
 import logging
 import os
 
+from django.forms.widgets import Script
 from django.template.loader import get_template, TemplateDoesNotExist
 from django.utils.safestring import SafeText
 
@@ -33,8 +34,11 @@ class BootstrapPluginBase(CascadePluginMixin, ModelAdminMixin, CMSPluginBase, me
     render_template = 'cascade/generic/wrapper.html'
 
     class Media:
-        css = {'all': ['formset/css/adminform.css', 'cascade/css/admin/adminform.css']}
+        css = {
+            'all': ['formset/css/adminform.css', 'cascade/css/admin/adminform.css'],
+        }
         js = [
+            Script('formset/js/django-formset.js', type='module'),
             'cascade/js/admin/formset-extensions.js',
         ]
 
@@ -44,13 +48,7 @@ class BootstrapPluginBase(CascadePluginMixin, ModelAdminMixin, CMSPluginBase, me
     @classmethod
     def get_child_classes(cls, slot, page, instance=None, only_uncached=False):
         child_classes = super().get_child_classes(slot, page, instance, only_uncached)
-    #     # for installed_plugin in cls.get_child_plugin_candidates(slot, page):
-    #     #     if (
-    #     #         cls.__name__ in (getattr(installed_plugin, 'parent_classes') or ())
-    #     #         and installed_plugin.__name__ not in child_classes
-    #     #     ):
-    #     #         child_classes.append(installed_plugin.__name__)
-    #     print(f"{cls.__name__}: {child_classes}")
+        # print(f"{cls.__name__}: {child_classes}")
         return child_classes
 
     def get_render_template(self, context, instance, placeholder):
@@ -118,7 +116,6 @@ class BootstrapPluginBase(CascadePluginMixin, ModelAdminMixin, CMSPluginBase, me
             'preview': 'no_preview' not in request.GET,
             'is_popup': True,
             'plugin': obj,
-            'CMS_MEDIA_URL': get_cms_setting('MEDIA_URL'),
         })
         return super().render_change_form(request, context, add, change, form_url, obj)
 

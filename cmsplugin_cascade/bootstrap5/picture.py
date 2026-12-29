@@ -82,7 +82,7 @@ class LazySizesPictureMixin:
     to the largest image defined by the upper bound of the source element.
     """
     default_css_class = 'lazyload img-fluid w-100'
-    step_size_bytes = 48 * 1024  # thumbnail images in steps of 48kB
+    step_size_bytes = 64 * 1024  # thumbnail images in steps of 64kB
     min_thumbnail_width = 306
     max_thumbnail_width = 1920
     max_pixel_ratio = 2.0  # maximum pixel ratio for the image
@@ -96,6 +96,10 @@ class LazySizesPictureMixin:
         """
 
         allowed_breakpoints = cls.get_breakpoints(instance)
+        if image := getattr(instance, 'image', None):
+            image_width, image_height = image.width, image.height
+        else:
+            image_width = image_height = cls.max_thumbnail_width
         sources = []
         source_element = prev_aspect_ratio = None
         for breakpoint in Breakpoint:
@@ -105,7 +109,7 @@ class LazySizesPictureMixin:
                 aspect_ratio = instance.glossary.get(f'aspect_ratio_{breakpoint.name}')
 
             if aspect_ratio == 'orig':
-                computed_aspect_ratio = instance.image.width / instance.image.height
+                computed_aspect_ratio = image_width / image_height
             elif aspect_ratio:
                 assert aspect_ratio in dict(AspectRatioChoiceField.CHOICES)  # security check since eval is used
                 computed_aspect_ratio = float(eval(aspect_ratio))
@@ -113,8 +117,8 @@ class LazySizesPictureMixin:
                 aspect_ratio = prev_aspect_ratio
 
             if aspect_ratio != prev_aspect_ratio:
-                width = min(cls.min_thumbnail_width, instance.image.width)
-                height = min(width / computed_aspect_ratio, instance.image.height)
+                width = min(cls.min_thumbnail_width, image_width)
+                height = min(width / computed_aspect_ratio, image_height)
                 source_element = {
                     'breakpoint': breakpoint.name,
                     'aspect_ratio': computed_aspect_ratio,
@@ -125,10 +129,10 @@ class LazySizesPictureMixin:
 
             source_element['max_width'] = f"{breakpoint.max_width - 0.02}px" if breakpoint.max_width else None
             width = breakpoint.max_width if breakpoint.max_width else cls.max_thumbnail_width
-            width = min(width * cls.max_pixel_ratio, instance.image.width)
+            width = min(width * cls.max_pixel_ratio, image_width)
             height = width / computed_aspect_ratio
-            if height > instance.image.height:
-                height = instance.image.height
+            if height > image_height:
+                height = image_height
                 width = height * computed_aspect_ratio
             source_element['upper_bound'] = {'width': width, 'height': height}
             prev_aspect_ratio = aspect_ratio
@@ -150,7 +154,7 @@ class LazySizesPictureMixin:
         return thumbnail_path, True
 
     @classmethod
-    def get_picture_sources(cls, instance, max_num_steps=None):
+    def generate_picture_sources(cls, sources, image, max_num_steps=None):
         """
         Generates picture sources for responsive image rendering using the <picture> element.
 
@@ -159,41 +163,38 @@ class LazySizesPictureMixin:
         screen dimensions. The process involves determining compression factors, calculating step sizes,
         and estimating widths and heights iteratively to generate intermediate image sizes.
 
-        Since it may take a long time to generate all thumbnailed images, this method only generates the next
-        non-existing thumbnail in its ``srcset``. Only if all srcsets are complete, the method returns
-        ``complete=True``.
-
-        :param instance: The instance containing the image and its metadata required to generate sources.
-        :type instance: object
+        :param image: The image object for which to generate picture sources.
+        :type image: object
+        :param sources: The list of sources with image paths and metadata.
+        :type sources: list[dict]
         :param max_num_steps: The maximum number of steps to generate between the smallest and largest images.
             It can be used to limit the number of generated images for performance reasons. If not provided,
             thumbnails will be generated in sizes approximately `step_size_bytes` apart.
         :type max_num_steps: int, optional
-        :return: A tuple containing a list of sources with image paths and metadata, and a boolean indicating
-            whether the process completed successfully.
-        :rtype: tuple[list[dict], bool]
+        :return: A list of sources with image paths and metadata.
+        :rtype: list[dict]
         """
         def estimate_compression_factor(crop_width, crop_height, crop_size):
             pixel_ratio = round(crop_width) * round(crop_height) / largest_image_area
             return largest_image_size * pixel_ratio / crop_size
 
         # image shall be rendered in a responsive context using the picture element
-        ambit = instance.image.folder.get_ambit()
-        if not ambit.original_storage.exists(instance.image.file_path):
-            logger.warning(f"Image file {instance.image.file_path} does not exist in storage.")
-            return [], False
-        sources, completed = cls.get_sources_bounds(instance), []
+        ambit = image.folder.get_ambit()
+        if not ambit.original_storage.exists(image.file_path):
+            logger.warning(f"Image file {image.file_path} does not exist in storage.")
+            return []
+
         for source in sources:
             # create images for srcset in steps separated by `step_size_bytes`
             largest_image_width = source['upper_bound']['width']
             largest_image_height = source['upper_bound']['height']
             largest_image_path, largest_created = cls.get_or_create_cropped(
-                ambit, instance.image, largest_image_width, largest_image_height
+                ambit, image, largest_image_width, largest_image_height
             )
             smallest_image_width = source['lower_bound']['width']
             smallest_image_height = source['lower_bound']['height']
             smallest_image_path, smallest_created = cls.get_or_create_cropped(
-                ambit, instance.image, smallest_image_width, smallest_image_height
+                ambit, image, smallest_image_width, smallest_image_height
             )
             if not largest_image_path or not smallest_image_path:
                 continue
@@ -232,9 +233,9 @@ class LazySizesPictureMixin:
                     else:
                         height = sqrt(wanted_image_size / largest_image_size / aspect_ratio * compression_factor * largest_image_area)
                         width = round(height * aspect_ratio)
-                    with NamedTemporaryFile(suffix=Path(instance.image.file_path).suffix) as tempfile:
+                    with NamedTemporaryFile(suffix=Path(image.file_path).suffix) as tempfile:
                         cropped_image_path, created_cropped = cls.get_or_create_cropped(
-                            ambit, instance.image, width, height, tempfile=tempfile
+                            ambit, image, width, height, tempfile=tempfile
                         )
                         if created_cropped:
                             cropped_image_size = Path(tempfile.name).stat().st_size
@@ -253,26 +254,23 @@ class LazySizesPictureMixin:
                             real_to_wanted_ratio=100 * real_to_wanted_ratio,
                             compression_factor=compression_factor,
                         )
-                        if real_to_wanted_ratio >= cls.real_to_wanted_ratio[0] and real_to_wanted_ratio <= cls.real_to_wanted_ratio[1]:
-                            # generated thumbnail is within the bounds for the wanted size, store it permanently
+                        compression_factor = estimate_compression_factor(width, height, cropped_image_size)
+                        if (
+                            real_to_wanted_ratio >= cls.real_to_wanted_ratio[0] and
+                            real_to_wanted_ratio <= cls.real_to_wanted_ratio[1]
+                        ):
+                            # generated thumbnail is within the bounds for the wanted size, no attempt required
                             if created_cropped:
+                                # store it temporary file permanently
                                 ambit.sample_storage.save(cropped_image_path, tempfile)
+                            compression_factor *= real_to_wanted_ratio ** 4
                             break
-                            compression_factor = estimate_compression_factor(width, height, cropped_image_size) * real_to_wanted_ratio ** 4
-                        else:
-                            # generated thumbnail is outside the bounds for the wanted size, perform another attempt
-                            compression_factor = estimate_compression_factor(width, height, cropped_image_size)
                 if width < largest_image_width and height < largest_image_height:
                     source['srcsets'].append({
                         'url': ambit.sample_storage.url(cropped_image_path),
                         'width': round(width),
                         'height': round(height),
                     })
-                if created_cropped:
-                    complete = False
-                    break
-            else:
-                complete = True
             if mult > 1.01:
                 # if the step size is too small, only use the lower bound
                 source['srcsets'].append({
@@ -280,9 +278,6 @@ class LazySizesPictureMixin:
                     'width': round(largest_image_width),
                     'height': round(largest_image_height),
                 })
-            completed.append(complete)
-
-        return sources, all(completed)
 
 
 class BootstrapPicturePlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, LazySizesPictureMixin, BootstrapPluginBase):
@@ -322,8 +317,10 @@ class BootstrapPicturePlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, Lazy
         ``<img>`` with ``srcset`` and ``sizes`` attributes.
         """
 
-        if not (sources := instance.glossary.get('cached_sources')):
-            sources, complete = self.get_picture_sources(instance)
+        sources = instance.glossary.get('cached_sources')
+        if not sources:
+            sources = self.get_sources_bounds(instance)
+            self.generate_picture_sources(sources, instance.image)
             instance.glossary['cached_sources'] = sources
             instance.save(update_fields=['glossary'])
 
