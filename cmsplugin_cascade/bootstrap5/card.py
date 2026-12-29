@@ -58,13 +58,11 @@ class CardForm(HyperlinkForm):
         label=_("Title"),
         required=False,
         help_text=_("Optional title for this card."),
-        widget=TextInput(attrs={'style': 'width: 100%;'}),
     )
     subtitle = CharField(
         label=_("Subtitle"),
         required=False,
         help_text=_("Optional subtitle for this card."),
-        widget=TextInput(attrs={'style': 'width: 100%;'}),
     )
     body = RichTextField(
         label='',
@@ -109,11 +107,6 @@ class CardForm(HyperlinkForm):
             ],
         }
 
-    def full_clean(self):
-        super().full_clean()
-        if 'image' in self.changed_data:
-            self.instance.glossary.pop('cached_sources', None)
-
 
 class BootstrapCardPlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, LazySizesPictureMixin, BootstrapPluginBase):
     """
@@ -125,14 +118,12 @@ class BootstrapCardPlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, LazySiz
     require_parent = True
     parent_classes = ['BootstrapColumnPlugin']
     model_mixins = (LinkElementMixin, ImageElementMixin)
-    change_form_template = 'admin/cmsplugin_cascade/formset/richtext_change_form.html'
     render_template = 'cascade/bootstrap5/card.html'
     form = CardForm
 
     class Media:
         css = {
             'all': [
-                'cascade/css/admin/richtext.css',
                 'formset/css/bootstrap5-extra.css',
             ]
         }
@@ -151,8 +142,10 @@ class BootstrapCardPlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, LazySiz
         return super().render_change_form(request, context, add, change, form_url, obj)
 
     def render(self, context, instance, placeholder):
-        if True or not (sources := instance.glossary.get('cached_sources')):
-            sources, complete = self.get_picture_sources(instance)
+        sources = instance.glossary.get('cached_sources')
+        if not sources:
+            sources = self.get_sources_bounds(instance)
+            self.generate_picture_sources(sources, instance.image)
             instance.glossary['cached_sources'] = sources
             instance.save(update_fields=['glossary'])
 

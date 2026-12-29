@@ -16,9 +16,12 @@ django-formset {
 		}
 
 		[is^=django-selectize] + .shadow-wrapper {
-			width: 100%;
+			width: stretch;
 		}
 
+		.vTextField {
+			width: stretch;
+		}
 		.fieldBox {
 			margin-bottom: 15px;
 		}
@@ -30,6 +33,11 @@ django-formset {
 	.aligned {
 		fieldset > div {
 			width: initial;
+		}
+
+		legend {
+			float: initial;
+			padding: 8px;
 		}
 
 		.dj-field-errors {

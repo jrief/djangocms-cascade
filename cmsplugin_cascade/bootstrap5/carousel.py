@@ -180,16 +180,17 @@ class BootstrapCarouselSlidePlugin(LazySizesPictureMixin, BootstrapPluginBase):
         return attributes
 
     def render(self, context, instance, placeholder):
-        if not (sources := instance.glossary.get('cached_sources')):
-            if instance.image:
-                allowed_breakpoints = self.get_breakpoints(instance)
-                parent_glossary = instance.get_parent_glossary()
-                for bp in allowed_breakpoints:
-                    key = 'aspect_ratio' if bp == 'xs' else f'aspect_ratio_{bp}'
-                    instance.glossary[key] = parent_glossary.get(key, '')
-                sources, complete = self.get_picture_sources(instance)
-                instance.glossary['cached_sources'] = sources
-                instance.save(update_fields=['glossary'])
+        sources = instance.glossary.get('cached_sources')
+        if instance.image and not sources:
+            allowed_breakpoints = self.get_breakpoints(instance)
+            parent_glossary = instance.get_parent_glossary()
+            for bp in allowed_breakpoints:
+                key = 'aspect_ratio' if bp == 'xs' else f'aspect_ratio_{bp}'
+                instance.glossary[key] = parent_glossary.get(key, '')
+            sources = self.get_sources_bounds(instance)
+            self.generate_picture_sources(sources, instance.image)
+            instance.glossary['cached_sources'] = sources
+            instance.save(update_fields=['glossary'])
 
         context = self.super(BootstrapCarouselSlidePlugin, self).render(context, instance, placeholder)
         if instance.image:

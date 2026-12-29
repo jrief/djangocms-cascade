@@ -1,7 +1,5 @@
 from cmsplugin_cascade.models import CascadeElement
 
-from djangocms_timed_publishing.models import TimedPublishingInterval
-
 
 def export_plugin_data(plugin, plugin_data):
     """

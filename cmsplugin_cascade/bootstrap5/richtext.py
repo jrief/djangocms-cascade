@@ -28,7 +28,6 @@ from formset.formfields.geomap import GeoMapField
 from formset.geomap.controls import PointEditor
 from formset.geomap.utils import amend_geojson_feature_collection
 from formset.richtext import controls, dialogs
-from formset.widgets import PhoneNumberInput, Selectize
 from formset.widgets.geomap import GeoMapWidget
 from formset.widgets.richtext import RichTextarea
 
