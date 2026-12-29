@@ -1,6 +1,8 @@
 import logging
 from math import sqrt
+from pathlib import Path
 
+from django.core.files.temp import NamedTemporaryFile
 from django.forms import widgets, MultipleChoiceField
 from django.templatetags.static import static
 from django.utils.safestring import mark_safe
@@ -134,14 +136,14 @@ class LazySizesPictureMixin:
         return sources
 
     @classmethod
-    def get_or_create_cropped(cls, ambit, image, width, height):
+    def get_or_create_cropped(cls, ambit, image, width, height, tempfile=None):
         width, height = min(round(width), image.width), min(round(height), image.height)
         cropped_filename = image.get_cropped_filename(width, height)
         thumbnail_path = f'{image.id}/{cropped_filename}'
         if ambit.sample_storage.exists(thumbnail_path):
             return thumbnail_path, False
         try:
-            image.crop(ambit, thumbnail_path, width, height)
+            image.crop(ambit, thumbnail_path, width, height, tempfile=tempfile)
         except Exception as exception:
             logger.warning(f"Thumbnail generation failed for image {image}: {exception}")
             return None, None
@@ -180,8 +182,7 @@ class LazySizesPictureMixin:
         if not ambit.original_storage.exists(instance.image.file_path):
             logger.warning(f"Image file {instance.image.file_path} does not exist in storage.")
             return [], False
-        sources = cls.get_sources_bounds(instance)
-        complete = True
+        sources, completed = cls.get_sources_bounds(instance), []
         for source in sources:
             # create images for srcset in steps separated by `step_size_bytes`
             largest_image_width = source['upper_bound']['width']
@@ -223,8 +224,6 @@ class LazySizesPictureMixin:
             aspect_ratio = source['aspect_ratio']
             compression_factor = estimate_compression_factor(smallest_image_width, smallest_image_height, smallest_image_size)
             for step in range(1 - num_steps, 0):
-                # Claude's proposal:
-                # width = largest_image_width * sqrt(step / num_steps)
                 wanted_image_size = largest_image_size + step * step_size_bytes
                 for attempt in range(3):
                     if landscape:
@@ -233,36 +232,47 @@ class LazySizesPictureMixin:
                     else:
                         height = sqrt(wanted_image_size / largest_image_size / aspect_ratio * compression_factor * largest_image_area)
                         width = round(height * aspect_ratio)
-                    cropped_image_path, created_cropped = cls.get_or_create_cropped(
-                        ambit, instance.image, width, height
-                    )
-                    cropped_image_size = ambit.sample_storage.size(cropped_image_path)
-                    real_to_wanted_ratio = wanted_image_size / cropped_image_size
-                    logger.debug(
-                        " - {step_num} Thumbnail to {width}x{height}. "
-                        "Wanted/Real size: {wanted_image_size}/{cropped_image_size} = {real_to_wanted_ratio:.0f}%. "
-                        "Compression factor: {compression_factor:.4f}.",
-                        step_num=num_steps + step,
-                        width=round(width),
-                        height=round(height),
-                        wanted_image_size=wanted_image_size,
-                        cropped_image_size=cropped_image_size,
-                        real_to_wanted_ratio=100 * real_to_wanted_ratio,
-                        compression_factor=compression_factor,
-                    )
-                    if real_to_wanted_ratio >= cls.real_to_wanted_ratio[0] and real_to_wanted_ratio <= cls.real_to_wanted_ratio[1]:
-                        # generated thumbnail is within the bounds for the wanted size
-                        compression_factor = estimate_compression_factor(width, height, cropped_image_size) * real_to_wanted_ratio ** 4
-                        break
-                    # perform another attempt to find a thumbnail in the wanted size
-                    compression_factor = estimate_compression_factor(width, height, cropped_image_size)
-                    ambit.sample_storage.delete(cropped_image_path)
+                    with NamedTemporaryFile(suffix=Path(instance.image.file_path).suffix) as tempfile:
+                        cropped_image_path, created_cropped = cls.get_or_create_cropped(
+                            ambit, instance.image, width, height, tempfile=tempfile
+                        )
+                        if created_cropped:
+                            cropped_image_size = Path(tempfile.name).stat().st_size
+                        else:
+                            cropped_image_size = ambit.sample_storage.size(cropped_image_path)
+                        real_to_wanted_ratio = wanted_image_size / cropped_image_size
+                        logger.debug(
+                            " - {step_num} Thumbnail to {width}x{height}. "
+                            "Wanted/Real size: {wanted_image_size}/{cropped_image_size} = {real_to_wanted_ratio:.0f}%. "
+                            "Compression factor: {compression_factor:.4f}.",
+                            step_num=num_steps + step,
+                            width=round(width),
+                            height=round(height),
+                            wanted_image_size=wanted_image_size,
+                            cropped_image_size=cropped_image_size,
+                            real_to_wanted_ratio=100 * real_to_wanted_ratio,
+                            compression_factor=compression_factor,
+                        )
+                        if real_to_wanted_ratio >= cls.real_to_wanted_ratio[0] and real_to_wanted_ratio <= cls.real_to_wanted_ratio[1]:
+                            # generated thumbnail is within the bounds for the wanted size, store it permanently
+                            if created_cropped:
+                                ambit.sample_storage.save(cropped_image_path, tempfile)
+                            break
+                            compression_factor = estimate_compression_factor(width, height, cropped_image_size) * real_to_wanted_ratio ** 4
+                        else:
+                            # generated thumbnail is outside the bounds for the wanted size, perform another attempt
+                            compression_factor = estimate_compression_factor(width, height, cropped_image_size)
                 if width < largest_image_width and height < largest_image_height:
                     source['srcsets'].append({
                         'url': ambit.sample_storage.url(cropped_image_path),
                         'width': round(width),
                         'height': round(height),
                     })
+                if created_cropped:
+                    complete = False
+                    break
+            else:
+                complete = True
             if mult > 1.01:
                 # if the step size is too small, only use the lower bound
                 source['srcsets'].append({
@@ -270,8 +280,9 @@ class LazySizesPictureMixin:
                     'width': round(largest_image_width),
                     'height': round(largest_image_height),
                 })
+            completed.append(complete)
 
-        return sources, complete
+        return sources, all(completed)
 
 
 class BootstrapPicturePlugin(HyperlinkPluginMixin, AspectRatioChoicesMixin, LazySizesPictureMixin, BootstrapPluginBase):
