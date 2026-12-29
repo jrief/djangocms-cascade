@@ -17,9 +17,12 @@ class ManageChildrenFormMixin:
         fields = ['num_children']
         fields_map = {'glossary': ['num_children']}
 
-    def get_initial_for_field(self, field, field_name: str):
+    def get_initial_for_field(self, field, field_name):
         if field_name == 'num_children':
-            return self.instance.get_num_children()
+            num_children = self.instance.get_num_children()
+            if field.min_value is not None and num_children < field.min_value:
+                num_children = field.min_value
+            return num_children
         return super().get_initial_for_field(field, field_name)
 
 

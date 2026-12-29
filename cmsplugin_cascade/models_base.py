@@ -98,7 +98,7 @@ class CascadeModelBase(CMSPlugin):
         """
         Returns the number of children for this plugin instance.
         """
-        return self.get_children().count()
+        return self.pk and self.get_children().count() or 0
 
     def sanitize_children(self):
         """
