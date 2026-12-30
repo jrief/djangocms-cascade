@@ -14,8 +14,6 @@ from django.utils.translation import gettext_lazy as _, pgettext
 
 from cmsplugin_cascade import app_settings
 from cmsplugin_cascade.widgets import ColorPickerWidget, BorderChoiceWidget, MultipleTextInputWidget
-from filer.fields.image import FilerImageField, AdminImageFormField
-from filer.settings import settings as filer_settings
 
 
 class GlossaryField:
@@ -279,14 +277,3 @@ class HiddenDictField(Field):
             return json.loads(value)
         except:
             raise ValidationError("Invalid Field Value")
-
-
-class CascadeImageField(AdminImageFormField):
-    def __init__(self, *args, **kwargs):
-        model_name_tuple = filer_settings.FILER_IMAGE_MODEL.split('.')
-        Image = apps.get_model(*model_name_tuple, require_ready=False)
-        kwargs.setdefault('label', _("Image"))
-        super().__init__(
-            ManyToOneRel(FilerImageField, Image, 'file_ptr'),
-            Image.objects.all(),
-            'image_file', *args, **kwargs)

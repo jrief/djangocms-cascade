@@ -13,8 +13,6 @@ from cms.utils import get_current_site
 from cms.models import Page
 from entangled.forms import EntangledModelFormMixin
 from entangled.utils import get_related_object
-from filer.models.filemodels import File as FilerFileModel
-from filer.fields.file import AdminFileWidget, FilerFileField
 
 try:
     from phonenumber_field.formfields import PhoneNumberField
@@ -118,14 +116,6 @@ class LinkForm(EntangledModelFormMixin):
         help_text=_("Page bookmark"),
     )
 
-    download_file = ModelChoiceField(
-        label='',
-        queryset=FilerFileModel.objects.all(),
-        widget=AdminFileWidget(ManyToOneRel(FilerFileField, FilerFileModel, 'id'), admin_site),
-        required=False,
-        help_text=_("An internal link onto a file from filer"),
-    )
-
     ext_url = fields.URLField(
         required=False,
         label=_("URL"),
@@ -161,7 +151,7 @@ class LinkForm(EntangledModelFormMixin):
     )
 
     class Meta:
-        entangled_fields = {'glossary': ['link_type', 'cms_page', 'section', 'download_file', 'ext_url', 'mail_to',
+        entangled_fields = {'glossary': ['link_type', 'cms_page', 'section', 'ext_url', 'mail_to',
                                          'link_target', 'link_title']}
         if PhoneNumberField:
             entangled_fields['glossary'].append('phone_number')
