@@ -9,9 +9,9 @@ class Migration(migrations.Migration):
         ('cmsplugin_cascade', '0034_alter_cascadepagecontent_id_pagecontentanchor'),
     ]
 
-    operations = [
-        migrations.RemoveField(
-            model_name='iconfont',
-            name='zip_file',
-        ),
-    ]
+    # operations = [
+    #     migrations.RemoveField(
+    #         model_name='iconfont',
+    #         name='zip_file',
+    #     ),
+    # ]
